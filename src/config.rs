@@ -83,7 +83,7 @@ impl ActionSpec {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum Binding {
     Direct(ActionSpec),
     PerApp {
@@ -146,8 +146,9 @@ impl Binding {
 /// Tap / double-tap bindings for an edge: either zoned (`left`/`center`/`right` or `top`/`center`/`bottom`)
 /// or a single whole-edge binding (`Direct` / `PerApp`).
 #[derive(Debug, Clone, Deserialize)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum TapConfig {
+    Whole(Binding),
     Zoned {
         #[serde(default, alias = "top")]
         left: Option<Binding>,
@@ -156,7 +157,6 @@ pub enum TapConfig {
         #[serde(default, alias = "bottom")]
         right: Option<Binding>,
     },
-    Whole(Binding),
 }
 
 impl TapConfig {
@@ -175,15 +175,19 @@ impl TapConfig {
         }
     }
 
-    pub fn is_non_empty(&self) -> bool {
+    pub fn zone_mask(&self) -> [bool; 3] {
         match self {
-            TapConfig::Whole(_) => true,
+            TapConfig::Whole(_) => [true, true, true],
             TapConfig::Zoned {
                 left,
                 center,
                 right,
-            } => left.is_some() || center.is_some() || right.is_some(),
+            } => [left.is_some(), center.is_some(), right.is_some()],
         }
+    }
+
+    pub fn is_non_empty(&self) -> bool {
+        self.zone_mask().iter().any(|&v| v)
     }
 
     fn validate(&self, ctx: &str) -> Result<(), String> {
@@ -215,6 +219,7 @@ impl TapConfig {
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
 pub struct EdgeSection {
     #[serde(default)]
     pub mode: Option<String>,
@@ -298,6 +303,7 @@ impl EdgeSection {
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
 pub struct EdgesConfig {
     #[serde(default)]
     pub left: EdgeSection,
@@ -310,6 +316,7 @@ pub struct EdgesConfig {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AppConfig {
     #[serde(default)]
     pub device: Option<String>,
@@ -536,11 +543,11 @@ impl AppConfig {
                         _ => default_mode,
                     },
                     size: default_size,
-                    has_tap: sec.on_tap.as_ref().is_some_and(TapConfig::is_non_empty),
-                    has_double_tap: sec
+                    tap_zones: sec.on_tap.as_ref().map_or([false; 3], TapConfig::zone_mask),
+                    double_tap_zones: sec
                         .on_double_tap
                         .as_ref()
-                        .is_some_and(TapConfig::is_non_empty),
+                        .map_or([false; 3], TapConfig::zone_mask),
                     allow_inward_swipe,
                     ..Default::default()
                 };
@@ -723,8 +730,8 @@ right = { exec = ["playerctl", "next"] }
         cfg.validate().expect("valid config");
         let gcfg = cfg.to_gesture_config();
         assert!(gcfg.top.allow_inward_swipe);
-        assert!(gcfg.bottom.has_tap);
-        assert!(!gcfg.bottom.has_double_tap);
+        assert_eq!(gcfg.bottom.tap_zones, [true, true, true]);
+        assert_eq!(gcfg.bottom.double_tap_zones, [false, false, false]);
 
         let top_down = cfg.binding_for(Edge::Top, Direction::Down).unwrap();
         assert!(matches!(
@@ -751,8 +758,30 @@ right = { exec = ["playerctl", "next"] }
             .expect("config.example.toml must pass validation");
         let gcfg = cfg.to_gesture_config();
         assert!(gcfg.top.allow_inward_swipe);
-        assert!(gcfg.top.has_tap);
-        assert!(gcfg.bottom.has_tap);
+        assert_eq!(gcfg.top.tap_zones, [true, false, true]);
+        assert_eq!(gcfg.bottom.tap_zones, [true, true, true]);
+    }
+
+    #[test]
+    fn parses_whole_edge_tap_and_rejects_typos() {
+        let whole_raw = r#"
+[edges.bottom]
+mode = "disabled"
+on_tap = { exec = ["playerctl", "play-pause"] }
+"#;
+        let cfg: AppConfig = toml::from_str(whole_raw).expect("whole-edge on_tap must parse");
+        cfg.validate().expect("whole-edge on_tap must validate");
+        assert_eq!(cfg.to_gesture_config().bottom.tap_zones, [true, true, true]);
+        assert!(cfg
+            .tap_binding_for(Edge::Bottom, TapZone::Center, false)
+            .is_some());
+
+        // Typos must be rejected loudly instead of silently ignored
+        let typo_raw = "dwt = 300\n";
+        assert!(toml::from_str::<AppConfig>(typo_raw).is_err());
+
+        let edge_typo = "[edges.left]\nstep = 2.0\n";
+        assert!(toml::from_str::<AppConfig>(edge_typo).is_err());
     }
 
     #[test]

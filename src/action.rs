@@ -294,16 +294,23 @@ impl SeekShared {
         }
     }
 
-    fn advance_and_clamp(&mut self, delta: i32, now: Instant) {
+    /// Advances `ui_pos` by `delta` (clamped to `[0, total_len]`) and returns the actual
+    /// clamped integer delta to forward to the media player so seeking past track end never
+    /// triggers MPRIS Next / YouTube autoplay.
+    fn advance_and_clamp(&mut self, delta: i32, now: Instant) -> i32 {
         if self.has_pos {
             if self.playing {
                 let dt = now
                     .saturating_duration_since(self.last_pos_tick)
                     .as_secs_f64();
                 self.ui_pos += dt;
+                if self.total_len > 1.0 {
+                    self.ui_pos = self.ui_pos.min(self.total_len);
+                }
             }
             self.last_pos_tick = now;
-            let next = (self.ui_pos + f64::from(delta)).max(0.0);
+            let before = self.ui_pos;
+            let next = (before + f64::from(delta)).max(0.0);
             self.ui_pos = if self.total_len > 1.0 {
                 next.min(self.total_len)
             } else {
@@ -313,8 +320,12 @@ impl SeekShared {
                 .round()
                 .clamp(f64::from(i32::MIN + 1), f64::from(i32::MAX))
                 as i32;
+            (self.ui_pos - before)
+                .round()
+                .clamp(f64::from(i32::MIN + 1), f64::from(i32::MAX)) as i32
         } else {
             self.net_delta = self.net_delta.saturating_add(delta);
+            delta
         }
     }
 
@@ -448,7 +459,9 @@ impl SeekPipeline {
                                 } else {
                                     st.has_pos = false;
                                 }
-                                st.advance_and_clamp(pre, now);
+                                let applied = st.advance_and_clamp(pre, now);
+                                st.pending_apply_delta =
+                                    st.pending_apply_delta.saturating_add(applied);
                                 Some(st.next_osd_update_line(true))
                             } else {
                                 None
@@ -497,11 +510,11 @@ impl SeekPipeline {
                 st.pending_apply_delta = 0;
             }
 
-            st.pending_apply_delta = st.pending_apply_delta.saturating_add(secs);
             st.last_input = now;
 
             let line = if st.snapshot_done {
-                st.advance_and_clamp(secs, now);
+                let applied = st.advance_and_clamp(secs, now);
+                st.pending_apply_delta = st.pending_apply_delta.saturating_add(applied);
                 Some(st.next_osd_update_line(true))
             } else {
                 st.pre_snapshot_delta = st.pre_snapshot_delta.saturating_add(secs);
@@ -801,7 +814,7 @@ impl CommandWorker {
 
     fn send_reload(&self, cfg: AppConfig) {
         if let Some(ref tx) = self.tx {
-            let _ = tx.send(CommandMsg::ReloadConfig(Box::new(cfg)));
+            let _ = tx.try_send(CommandMsg::ReloadConfig(Box::new(cfg)));
         }
     }
 }

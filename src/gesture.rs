@@ -70,6 +70,14 @@ impl TapZone {
             TapZone::End
         }
     }
+
+    pub fn index(self) -> usize {
+        match self {
+            TapZone::Start => 0,
+            TapZone::Center => 1,
+            TapZone::End => 2,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,19 +102,35 @@ pub struct EdgeSettings {
     pub swipe_threshold_mm: f64,
     /// Enable velocity-based acceleration for sliders (slow = fine, fast = full sweep)
     pub acceleration: bool,
-    /// Whether single-tap bindings exist on this edge
-    pub has_tap: bool,
-    /// Whether double-tap bindings exist on this edge
-    pub has_double_tap: bool,
+    /// Per-zone single-tap presence: [Start, Center, End]
+    pub tap_zones: [bool; 3],
+    /// Per-zone double-tap presence: [Start, Center, End]
+    pub double_tap_zones: [bool; 3],
     /// Whether pulling inward from this edge triggers a swipe (e.g., Top -> Down)
     pub allow_inward_swipe: bool,
 }
 
 impl EdgeSettings {
+    pub fn has_any_tap(&self) -> bool {
+        self.tap_zones.iter().any(|&v| v)
+    }
+
+    pub fn has_any_double_tap(&self) -> bool {
+        self.double_tap_zones.iter().any(|&v| v)
+    }
+
+    pub fn has_tap_in(&self, zone: TapZone) -> bool {
+        self.tap_zones[zone.index()]
+    }
+
+    pub fn has_double_tap_in(&self, zone: TapZone) -> bool {
+        self.double_tap_zones[zone.index()]
+    }
+
     pub fn is_active(&self) -> bool {
         self.mode != EdgeMode::Disabled
-            || self.has_tap
-            || self.has_double_tap
+            || self.has_any_tap()
+            || self.has_any_double_tap()
             || self.allow_inward_swipe
     }
 
@@ -125,8 +149,8 @@ impl Default for EdgeSettings {
             step_mm: 2.0,
             swipe_threshold_mm: 15.0,
             acceleration: true,
-            has_tap: false,
-            has_double_tap: false,
+            tap_zones: [false; 3],
+            double_tap_zones: [false; 3],
             allow_inward_swipe: false,
         }
     }
@@ -166,7 +190,7 @@ impl Default for GestureConfig {
                 mode: EdgeMode::Slider,
                 size: 0.13,
                 step_mm: 3.0,
-                has_tap: true,
+                tap_zones: [true; 3],
                 ..Default::default()
             },
         }
@@ -343,13 +367,6 @@ impl GestureEngine {
             self.swallowed_since_forward = true;
             return None;
         }
-
-        let slot_before_frame = if self.pending_frame.is_empty() {
-            Some(self.current_slot)
-        } else {
-            None
-        };
-        let _ = slot_before_frame;
 
         self.update_tracking(&ev);
         self.pending_frame.push(ev);
@@ -596,27 +613,26 @@ impl GestureEngine {
 
                 if !pinned_active || active_count == 0 {
                     let dur = now.saturating_duration_since(started_at);
-                    let tap_edge = [horiz_edge, vert_edge].into_iter().flatten().find(|&e| {
+                    let tap_match = [horiz_edge, vert_edge].into_iter().flatten().find_map(|e| {
                         let s = self.config.settings_for(e);
-                        s.has_tap || s.has_double_tap
+                        let zone_pos = if e.is_vertical() { start_ny } else { start_nx };
+                        let zone = TapZone::from_norm(zone_pos);
+                        if s.has_tap_in(zone) || s.has_double_tap_in(zone) {
+                            Some((e, zone, *s))
+                        } else {
+                            None
+                        }
                     });
 
-                    if let Some(edge) = tap_edge {
+                    if let Some((edge, zone, settings)) = tap_match {
                         if dur <= TAP_MAX_DURATION && recorded_max_move <= TAP_MAX_MOVE_MM {
-                            let settings = *self.config.settings_for(edge);
-                            let zone_pos = if edge.is_vertical() {
-                                start_ny
-                            } else {
-                                start_nx
-                            };
-                            let zone = TapZone::from_norm(zone_pos);
                             let is_double = self.last_tap.is_some_and(|(le, lz, lt)| {
                                 le == edge
                                     && lz == zone
                                     && now.saturating_duration_since(lt) <= DOUBLE_TAP_WINDOW
                             });
 
-                            if is_double && settings.has_double_tap {
+                            if is_double && settings.has_double_tap_in(zone) {
                                 self.last_tap = None;
                                 if self.debug {
                                     println!("[DEBUG] Pending -> DoubleTap({edge:?}, {zone:?})");
@@ -624,13 +640,13 @@ impl GestureEngine {
                                 decision
                                     .gestures
                                     .push(GestureEvent::DoubleTap { edge, zone });
-                            } else if settings.has_tap {
+                            } else if settings.has_tap_in(zone) {
                                 self.last_tap = Some((edge, zone, now));
                                 if self.debug {
                                     println!("[DEBUG] Pending -> Tap({edge:?}, {zone:?})");
                                 }
                                 decision.gestures.push(GestureEvent::Tap { edge, zone });
-                            } else if settings.has_double_tap {
+                            } else if settings.has_double_tap_in(zone) {
                                 self.last_tap = Some((edge, zone, now));
                                 if self.debug {
                                     println!(
@@ -1149,8 +1165,8 @@ mod tests {
     #[test]
     fn bottom_edge_double_tap_works() {
         let mut cfg = GestureConfig::default();
-        cfg.bottom.has_tap = false;
-        cfg.bottom.has_double_tap = true;
+        cfg.bottom.tap_zones = [false; 3];
+        cfg.bottom.double_tap_zones = [true; 3];
         let mut engine = GestureEngine::new(bounds(), cfg);
         let t = Instant::now();
 
@@ -1422,6 +1438,35 @@ mod tests {
         );
         assert!(!d5.forward_events.is_empty());
         assert_eq!(d5.resync_slot, Some(0));
+    }
+
+    #[test]
+    fn unbound_tap_zone_flushes_through_as_normal_click() {
+        let mut cfg = GestureConfig::default();
+        // Only Start and End bound on Top (Center is unbound!)
+        cfg.top.tap_zones = [true, false, true];
+        let mut engine = GestureEngine::new(bounds(), cfg);
+        let t = Instant::now();
+
+        let _ = send_frame(
+            &mut engine,
+            &[
+                abs(AbsoluteAxisType::ABS_MT_SLOT, 0),
+                abs(AbsoluteAxisType::ABS_MT_TRACKING_ID, 1),
+                abs(AbsoluteAxisType::ABS_MT_POSITION_X, 1920), // Center
+                abs(AbsoluteAxisType::ABS_MT_POSITION_Y, 64),   // Top edge
+            ],
+            t,
+            false,
+        );
+        let d = send_frame(
+            &mut engine,
+            &[abs(AbsoluteAxisType::ABS_MT_TRACKING_ID, -1)],
+            t + Duration::from_millis(50),
+            false,
+        );
+        assert!(d.gestures.is_empty());
+        assert!(!d.forward_events.is_empty());
     }
 
     #[test]

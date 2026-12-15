@@ -1,23 +1,33 @@
 use std::env;
+use std::fs;
 use std::io::{Read, Write};
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 fn non_empty_env(name: &str) -> Option<String> {
     env::var(name).ok().filter(|v| !v.is_empty())
 }
 
+fn is_owned_socket(path: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    let uid = unsafe { libc::geteuid() };
+    meta.file_type().is_socket() && meta.uid() == uid
+}
+
 fn socket_path() -> Option<PathBuf> {
     let sig = non_empty_env("HYPRLAND_INSTANCE_SIGNATURE")?;
     if let Some(xdg) = non_empty_env("XDG_RUNTIME_DIR") {
         let p = PathBuf::from(xdg).join("hypr").join(&sig).join(".socket.sock");
-        if p.exists() {
+        if is_owned_socket(&p) {
             return Some(p);
         }
     }
     let fallback = PathBuf::from("/tmp/hypr").join(sig).join(".socket.sock");
-    if fallback.exists() {
+    if is_owned_socket(&fallback) {
         return Some(fallback);
     }
     None
