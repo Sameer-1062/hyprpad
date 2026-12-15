@@ -41,7 +41,7 @@ step_mm = 11.0         # mm per step in continuous slider mode
 acceleration = false   # keep tab switching 1:1 predictable
 swipe_threshold_mm = 15.0
 
-# Top-edge pull DOWN (from top edge toward center): Super+D (Serpantinum launcher) everywhere
+# Top-edge pull DOWN (from top edge toward center): Super+D (app launcher) everywhere
 on_down = { keys = ["SUPER", "D"] }
 
 # Top-edge slide RIGHT: next tab (browsers/kitty/code/obsidian) or forward (file managers)

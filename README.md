@@ -26,7 +26,26 @@ Lightweight, low-latency touchpad edge-gesture daemon built in Rust for **Arch L
 
 ---
 
-## Build & Install
+## Quick Install (Arch Linux + Hyprland + systemd)
+
+```bash
+git clone https://github.com/Sameer-1062/hyprpad
+cd hyprpad
+./install.sh
+```
+
+`install.sh` checks prerequisites (`cargo`, `rustc`, `systemctl`, and optional `wpctl`/`brightnessctl`/`playerctl`), builds the release binary, installs `~/.local/bin/hyprpad`, copies `config.example.toml` to `~/.config/hyprpad/config.toml` (preserving any existing config), optionally installs the `/dev/uinput` udev rule if needed, and enables `hyprpad.service`.
+
+To uninstall later:
+```bash
+./uninstall.sh
+```
+
+### Optional: Quickshell Fluid Seek OSD
+
+If you use [Quickshell](https://quickshell.outfoxxed.me/), copy [contrib/quickshell/SeekOsd.qml](contrib/quickshell/SeekOsd.qml) into your Quickshell config directory and add `SeekOsd {}` inside your `ShellRoot` in `shell.qml`. `hyprpad` automatically streams live seek updates over `$XDG_RUNTIME_DIR/hyprpad-seek-osd.sock` (and stays completely silent if Quickshell isn't running).
+
+### Manual Build & Install
 
 ```bash
 cargo build --release
