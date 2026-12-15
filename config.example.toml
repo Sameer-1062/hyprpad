@@ -1,0 +1,108 @@
+# hyprpad configuration (~/.config/hyprpad/config.toml)
+#
+# Edits to this file hot-reload automatically (or press Super+G to refresh).
+# All distance thresholds are in physical millimeters (via touchpad resolution).
+
+# Disable-While-Typing: ignore edge touches for 300ms after any keypress
+# (prevents palm brushes while typing from triggering volume/brightness).
+# Set to 0 to disable.
+dwt_ms = 300
+
+# Optional: force a specific device path instead of auto-detection
+# device = "/dev/input/event16"
+
+[edges.left]
+mode = "slider"
+size = 0.08            # 8% of touchpad width (~9.9mm)
+deadzone_mm = 2.2      # travel along edge before locking
+escape_mm = 4.5        # inward travel (>40° angle) to cancel into cursor movement
+step_mm = 2.0          # base mm per step
+acceleration = true    # slow = fine 2% control, fast sweep = full 0->100%
+on_up = { volume = 2 }
+on_down = { volume = -2 }
+
+[edges.right]
+mode = "slider"
+size = 0.08
+deadzone_mm = 2.2
+escape_mm = 4.5
+step_mm = 2.0
+acceleration = true
+on_up = { brightness = 2 }
+on_down = { brightness = -2 }
+
+[edges.top]
+# Tab / history switching mode:
+#   "slider" = continuous (1 step per 11mm glide)
+#   "swipe"  = discrete   (1 step per swipe past swipe_threshold_mm)
+mode = "slider"
+size = 0.10            # 10% of touchpad height (~7.8mm)
+step_mm = 11.0         # mm per step in continuous slider mode
+acceleration = false   # keep tab switching 1:1 predictable
+swipe_threshold_mm = 15.0
+
+# Top-edge pull DOWN (from top edge toward center): Super+D (Serpantinum launcher) everywhere
+on_down = { keys = ["SUPER", "D"] }
+
+# Top-edge slide RIGHT: next tab (browsers/kitty/code/obsidian) or forward (file managers)
+[edges.top.on_right.apps]
+firefox = { keys = ["LEFTCTRL", "TAB"] }
+chromium = { keys = ["LEFTCTRL", "TAB"] }
+kitty = { keys = ["LEFTCTRL", "LEFTSHIFT", "RIGHT"] }
+code = { keys = ["LEFTCTRL", "PAGEDOWN"] }
+obsidian = { keys = ["LEFTCTRL", "TAB"] }
+thunar = { keys = ["LEFTALT", "RIGHT"] }
+dolphin = { keys = ["LEFTALT", "RIGHT"] }
+nautilus = { keys = ["LEFTALT", "RIGHT"] }
+strata = { keys = ["LEFTALT", "RIGHT"] }
+
+# Top-edge slide LEFT: previous tab (browsers/kitty/code/obsidian) or back (file managers)
+[edges.top.on_left.apps]
+firefox = { keys = ["LEFTCTRL", "LEFTSHIFT", "TAB"] }
+chromium = { keys = ["LEFTCTRL", "LEFTSHIFT", "TAB"] }
+kitty = { keys = ["LEFTCTRL", "LEFTSHIFT", "LEFT"] }
+code = { keys = ["LEFTCTRL", "PAGEUP"] }
+obsidian = { keys = ["LEFTCTRL", "LEFTSHIFT", "TAB"] }
+thunar = { keys = ["LEFTALT", "LEFT"] }
+dolphin = { keys = ["LEFTALT", "LEFT"] }
+nautilus = { keys = ["LEFTALT", "LEFT"] }
+strata = { keys = ["LEFTALT", "LEFT"] }
+
+# Top-edge tap RIGHT: new tab / new file
+[edges.top.on_tap.right.apps]
+firefox = { keys = ["LEFTCTRL", "T"] }
+chromium = { keys = ["LEFTCTRL", "T"] }
+kitty = { keys = ["LEFTCTRL", "LEFTSHIFT", "T"] }
+code = { keys = ["LEFTCTRL", "N"] }
+obsidian = { keys = ["LEFTCTRL", "T"] }
+thunar = { keys = ["LEFTCTRL", "T"] }
+dolphin = { keys = ["LEFTCTRL", "T"] }
+nautilus = { keys = ["LEFTCTRL", "T"] }
+strata = { keys = ["LEFTCTRL", "T"] }
+
+# Top-edge tap LEFT: close tab
+[edges.top.on_tap.left.apps]
+firefox = { keys = ["LEFTCTRL", "W"] }
+chromium = { keys = ["LEFTCTRL", "W"] }
+kitty = { keys = ["LEFTCTRL", "LEFTSHIFT", "Q"] }
+code = { keys = ["LEFTCTRL", "W"] }
+obsidian = { keys = ["LEFTCTRL", "W"] }
+thunar = { keys = ["LEFTCTRL", "W"] }
+dolphin = { keys = ["LEFTCTRL", "W"] }
+nautilus = { keys = ["LEFTCTRL", "W"] }
+strata = { keys = ["LEFTCTRL", "W"] }
+
+[edges.bottom]
+mode = "slider"
+size = 0.13            # 13% of touchpad height (~10.2mm)
+step_mm = 3.0          # media seek scrubbing with SeekOsd ribbon
+acceleration = true
+on_right = { seek = 3 }
+on_left = { seek = -3 }
+
+# Bottom-edge single-tap zones: Prev | Play/Pause | Next
+# (Swap `on_tap` to `on_double_tap` if you ever prefer double-tap instead)
+[edges.bottom.on_tap]
+left = { exec = ["playerctl", "previous"] }
+center = { exec = ["playerctl", "play-pause"] }
+right = { exec = ["playerctl", "next"] }

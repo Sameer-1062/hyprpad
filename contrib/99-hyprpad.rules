@@ -1,0 +1,3 @@
+# Grant active local seat sessions access to /dev/uinput via systemd-logind uaccess
+# (avoids broad static `input` group membership across inactive/remote sessions).
+KERNEL=="uinput", MODE="0660", TAG+="uaccess", OPTIONS+="static_node=uinput"

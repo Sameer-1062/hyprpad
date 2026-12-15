@@ -1,0 +1,14 @@
+[Unit]
+Description=hyprpad - Touchpad edge-gesture daemon for Hyprland
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=%h/.local/bin/hyprpad
+ExecReload=/bin/kill -HUP $MAINPID
+KillMode=process
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
